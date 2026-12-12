@@ -7,7 +7,8 @@ import { allowsWrite } from "@/lib/write-guard";
 export async function POST(request: NextRequest) {
   await connection();
   if (!allowsWrite(request)) return Response.json({ error: "Forbidden" }, { status: 403 });
-  if (!allowRequest(clientKey(request.headers))) {
+  const key = clientKey(request.headers);
+  if (!allowRequest(key) || !allowRequest(`list-create:${key}`, 8, 60 * 60 * 1000)) {
     return Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60" } });
   }
 
@@ -18,6 +19,6 @@ export async function POST(request: NextRequest) {
     body = {};
   }
   const base = publicBase(typeof body.base === "string" ? body.base : null) ?? "";
-  const id = await createList(base, cleanNames(body.names));
-  return Response.json({ id }, { status: 201 });
+  const created = await createList(base, cleanNames(body.names));
+  return Response.json({ id: created.id, token: created.token }, { status: 201 });
 }

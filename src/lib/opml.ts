@@ -15,6 +15,8 @@ export function publicBase(value: string | null): string | null {
   if (!/^[a-z0-9.-]+$/i.test(host) || host.includes("..") || host.startsWith(".") || host.endsWith(".")) {
     return null;
   }
+  const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
+  if (published && isLocalHttpHost(host)) return null;
   if (url.protocol === "https:") return url.origin;
   if (url.protocol === "http:" && isLocalHttpHost(host)) return url.origin;
   return null;

@@ -1,6 +1,7 @@
 "use client";
 
 const LIST_KEY = "riff.list.v1";
+const TOKEN_KEY = "riff.list.secret.v1";
 const CHANGE_EVENT = "riff-subs";
 
 let pending: Promise<string> | null = null;
@@ -10,9 +11,20 @@ export function readListId(): string {
   return /^[a-f0-9]{32}$/.test(id) ? id : "";
 }
 
-function remember(id: string) {
+function readToken(): string {
+  const token = localStorage.getItem(TOKEN_KEY) ?? "";
+  return /^[a-f0-9]{64}$/i.test(token) ? token : "";
+}
+
+function remember(id: string, token: string) {
   localStorage.setItem(LIST_KEY, id);
+  localStorage.setItem(TOKEN_KEY, token);
   window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+function forget() {
+  localStorage.removeItem(LIST_KEY);
+  localStorage.removeItem(TOKEN_KEY);
 }
 
 async function createList(origin: string, names: string[]): Promise<string> {
@@ -22,18 +34,23 @@ async function createList(origin: string, names: string[]): Promise<string> {
     body: JSON.stringify({ base: origin, names }),
   });
   if (!response.ok) throw new Error("The reading list could not be saved.");
-  const body = (await response.json()) as { id?: unknown };
+  const body = (await response.json()) as { id?: unknown; token?: unknown };
   if (typeof body.id !== "string" || !/^[a-f0-9]{32}$/.test(body.id)) {
     throw new Error("The reading list could not be saved.");
   }
-  remember(body.id);
+  if (typeof body.token !== "string" || !/^[a-f0-9]{64}$/i.test(body.token)) {
+    throw new Error("The reading list could not be saved.");
+  }
+  remember(body.id, body.token);
   return body.id;
 }
 
-export async function saveList(origin: string, names: string[]): Promise<string> {
+export async function saveList(origin: string, names: string[], retry = true): Promise<string> {
   if (pending) await pending;
   const existing = readListId();
-  if (!existing) {
+  const token = readToken();
+  if (!existing || !token) {
+    forget();
     pending = createList(origin, names).finally(() => {
       pending = null;
     });
@@ -41,12 +58,15 @@ export async function saveList(origin: string, names: string[]): Promise<string>
   }
   const response = await fetch(`/api/list/${existing}`, {
     method: "PUT",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify({ base: origin, names }),
   });
-  if (response.status === 404) {
-    localStorage.removeItem(LIST_KEY);
-    return saveList(origin, names);
+  if (retry && (response.status === 401 || response.status === 403 || response.status === 404)) {
+    forget();
+    return saveList(origin, names, false);
   }
   if (!response.ok) throw new Error("The reading list could not be saved.");
   return existing;
@@ -54,10 +74,13 @@ export async function saveList(origin: string, names: string[]): Promise<string>
 
 export async function syncList(origin: string, names: string[]): Promise<string> {
   const existing = readListId();
-  if (!existing) return saveList(origin, names);
-  const response = await fetch(`/api/list/${existing}`);
-  if (response.status === 404) {
-    localStorage.removeItem(LIST_KEY);
+  const token = readToken();
+  if (!existing || !token) return saveList(origin, names);
+  const response = await fetch(`/api/list/${existing}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (response.status === 401 || response.status === 403 || response.status === 404) {
+    forget();
     return saveList(origin, names);
   }
   if (!response.ok) throw new Error("The reading list could not be loaded.");

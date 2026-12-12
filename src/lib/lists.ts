@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "./db";
 import { MAX_OPML, parseSubreddits } from "./names";
 import { publicBase } from "./opml";
@@ -23,11 +23,28 @@ export function cleanNames(input: unknown): string[] {
   return names;
 }
 
-export async function createList(base: string, names: string[]): Promise<string> {
+export async function createList(base: string, names: string[]): Promise<{ id: string; token: string }> {
+  await sql(
+    `delete from lists
+     where created_at < now() - interval '30 days'
+       and not exists (select 1 from list_subs where list_subs.list_id = lists.id)`,
+  );
   const id = randomBytes(16).toString("hex");
-  await sql("insert into lists (id, base) values ($1, $2)", [id, base]);
+  const token = randomBytes(32).toString("hex");
+  await sql("insert into lists (id, base, write_token_hash) values ($1, $2, $3)", [id, base, tokenHash(token)]);
   await replaceSubs(id, names);
-  return id;
+  return { id, token };
+}
+
+function tokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function tokenMatches(storedHash: string, token: string): boolean {
+  if (!/^[a-f0-9]{64}$/.test(storedHash) || !/^[a-f0-9]{64}$/i.test(token)) return false;
+  const actual = Buffer.from(storedHash, "hex");
+  const given = Buffer.from(tokenHash(token), "hex");
+  return actual.length === given.length && timingSafeEqual(actual, given);
 }
 
 export async function readList(id: string): Promise<{ base: string; names: string[] } | null> {
@@ -46,12 +63,28 @@ export async function readList(id: string): Promise<{ base: string; names: strin
   };
 }
 
-export async function replaceList(id: string, base: string, names: string[]): Promise<boolean> {
-  const existing = await sql<{ id: string }>("select id from lists where id = $1", [id]);
-  if (existing.length === 0) return false;
+export async function authorizeList(id: string, token: string): Promise<"ok" | "missing" | "forbidden"> {
+  const existing = await sql<{ write_token_hash: string }>(
+    "select write_token_hash from lists where id = $1",
+    [id],
+  );
+  const row = existing[0];
+  if (!row) return "missing";
+  if (!tokenMatches(row.write_token_hash, token)) return "forbidden";
+  return "ok";
+}
+
+export async function replaceList(
+  id: string,
+  token: string,
+  base: string,
+  names: string[],
+): Promise<"ok" | "missing" | "forbidden"> {
+  const allowed = await authorizeList(id, token);
+  if (allowed !== "ok") return allowed;
   await sql("update lists set base = $2 where id = $1", [id, base]);
   await replaceSubs(id, names);
-  return true;
+  return "ok";
 }
 
 async function replaceSubs(id: string, names: string[]): Promise<void> {

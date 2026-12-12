@@ -1,4 +1,4 @@
-type Bucket = { start: number; count: number };
+type Bucket = { start: number; count: number; windowMs: number };
 
 const buckets = new Map<string, Bucket>();
 
@@ -17,17 +17,17 @@ export function clientKey(headerList: { get(name: string): string | null }): str
   return "local";
 }
 
-export function allowRequest(key: string, limit = 60): boolean {
+export function allowRequest(key: string, limit = 60, windowMs = 60_000): boolean {
   const now = Date.now();
   if (buckets.size > 2000) {
     for (const [bucketKey, bucket] of buckets) {
-      if (now - bucket.start > 60_000) buckets.delete(bucketKey);
+      if (now - bucket.start > bucket.windowMs) buckets.delete(bucketKey);
     }
   }
 
   const existing = buckets.get(key);
-  if (!existing || now - existing.start > 60_000) {
-    buckets.set(key, { start: now, count: 1 });
+  if (!existing || now - existing.start > existing.windowMs) {
+    buckets.set(key, { start: now, count: 1, windowMs });
     return true;
   }
   existing.count += 1;
