@@ -5,6 +5,9 @@ import { publicBase, renderOpml } from "./opml";
 test("accepts an https site and local http only", () => {
   assert.equal(publicBase("https://riff.apps.grok.bot"), "https://riff.apps.grok.bot");
   assert.equal(publicBase("http://127.0.0.1:3847"), "http://127.0.0.1:3847");
+  assert.equal(publicBase("http://192.168.1.20:3847"), "http://192.168.1.20:3847");
+  assert.equal(publicBase("http://10.0.0.5:3847"), "http://10.0.0.5:3847");
+  assert.equal(publicBase("http://riff.lan:3847"), "http://riff.lan:3847");
   assert.equal(publicBase("http://example.com"), null);
   assert.equal(publicBase("javascript:alert(1)"), null);
   assert.equal(publicBase("https://user:pass@riff.apps.grok.bot"), null);

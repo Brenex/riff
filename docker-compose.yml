@@ -1,0 +1,6 @@
+services:
+  riff:
+    build: .
+    ports:
+      - "3847:3847"
+    restart: unless-stopped

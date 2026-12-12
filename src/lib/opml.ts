@@ -16,10 +16,21 @@ export function publicBase(value: string | null): string | null {
     return null;
   }
   if (url.protocol === "https:") return url.origin;
-  if (url.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
-    return url.origin;
-  }
+  if (url.protocol === "http:" && isLocalHttpHost(host)) return url.origin;
   return null;
+}
+
+function isLocalHttpHost(host: string): boolean {
+  if (host === "localhost" || host === "127.0.0.1") return true;
+  if (/\.(local|lan|home|internal|home\.arpa)$/i.test(host)) return true;
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  if (octets.some((octet) => octet > 255)) return false;
+  const [a, b] = octets;
+  if (a === 10 || a === 127) return true;
+  if (a === 192 && b === 168) return true;
+  return a === 172 && b >= 16 && b <= 31;
 }
 
 export function renderOpml(names: string[], base: string): string {

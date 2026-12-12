@@ -19,11 +19,24 @@ To fill a FreshRSS category in one step, keep the subreddits and copy the dynami
 
 FreshRSS has to be able to open that address. A public URL works from any FreshRSS install. An address on your own machine only works when FreshRSS runs somewhere that can reach it.
 
-## Run it locally
+## Run it on your own machine
+
+Riff does not need a database or an API key. It does need outbound HTTPS to `arctic-shift.photon-reddit.com`. FreshRSS has to be able to open the address you copy, so run Riff on a machine FreshRSS can reach and open the app in your browser at that same address.
+
+On Proxmox, a small Debian VM is the straightforward place. An LXC container works too if Docker is already happy there. From the project directory:
+
+```bash
+docker compose up -d --build
+```
+
+Then open `http://<that-machine>:3847`. Copy the feed or dynamic OPML address from that page and paste it into FreshRSS. The address will use the host you opened, including a LAN address such as `192.168.1.20`.
+
+Without Docker, Node.js 22 is enough:
 
 ```bash
 npm install
-npm run dev
+npm run build
+npm start
 ```
 
-The dev server listens on `127.0.0.1:3847`. `npm test` checks name parsing, HTML cleanup, and the RSS document. `npm run build` builds the production app.
+`npm start` listens on port 3847 on all interfaces. `PORT=8080 npm start` changes the port. `npm run dev` is only for working on the app, and it listens on `127.0.0.1:3847`. `npm test` checks name parsing, HTML cleanup, and the RSS document.
