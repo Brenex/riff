@@ -1,0 +1,27 @@
+# Riff
+
+Riff turns a subreddit’s newest posts into an RSS feed FreshRSS can subscribe to.
+
+Reddit stopped serving subreddit RSS on 17 November 2026. `https://www.reddit.com/r/MUD/.rss` now answers Not Found, and the public `.json` listings are blocked. Riff reads [Arctic Shift](https://arctic-shift.photon-reddit.com/), a public archive of Reddit posts, and republishes each subreddit as a normal RSS 2.0 feed. A new post usually reaches that archive within a few seconds. Riff refreshes a feed about once a minute.
+
+Vote counts in the archive stay incomplete for about a day and a half, so they are left out. Private and quarantined subreddits are not in the archive. Riff is not affiliated with Reddit.
+
+## Use it
+
+1. Open the app and enter a subreddit, for example `MUD`. Several names can be joined with `+` or commas.
+2. Copy the feed address. It looks like `/r/MUD.rss`.
+3. In FreshRSS, open Subscription management, choose Add, and paste the address. The feed title is `r/MUD`, which is the label beside each post.
+4. To add several at once, keep them in the browser and download the OPML file, then use Import / export.
+
+The old shape works too: `/r/MUD/.rss` and `/r/MUD/rss`. Add `?n=10` or `?n=40` to change how many posts are in the feed. The default is 25.
+
+FreshRSS has to be able to open that address. A public URL works from any FreshRSS install. An address on your own machine only works when FreshRSS runs somewhere that can reach it.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+The dev server listens on `127.0.0.1:3847`. `npm test` checks name parsing, HTML cleanup, and the RSS document. `npm run build` builds the production app.
