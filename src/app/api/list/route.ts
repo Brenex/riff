@@ -20,5 +20,8 @@ export async function POST(request: NextRequest) {
   }
   const base = publicBase(typeof body.base === "string" ? body.base : null) ?? "";
   const created = await createList(base, cleanNames(body.names));
+  if (!created) {
+    return Response.json({ error: "Too many reading lists" }, { status: 429, headers: { "Retry-After": "3600" } });
+  }
   return Response.json({ id: created.id, token: created.token }, { status: 201 });
 }

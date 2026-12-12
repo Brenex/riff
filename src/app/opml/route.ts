@@ -17,6 +17,9 @@ function text(status: number, message: string, extra?: Record<string, string>): 
 
 export async function GET(request: NextRequest) {
   await connection();
+  if ((process.env.CURSOR_APP_ID?.trim() ?? "") !== "") {
+    return text(404, "Not found");
+  }
   const parsed = parseSubreddits(request.nextUrl.searchParams.get("r") ?? "", MAX_OPML);
   if (!parsed.ok) return text(400, parsed.message);
 

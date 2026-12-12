@@ -23,12 +23,16 @@ export function cleanNames(input: unknown): string[] {
   return names;
 }
 
-export async function createList(base: string, names: string[]): Promise<{ id: string; token: string }> {
+const LIST_CAP = 2000;
+
+export async function createList(base: string, names: string[]): Promise<{ id: string; token: string } | null> {
   await sql(
     `delete from lists
-     where created_at < now() - interval '30 days'
+     where created_at < now() - interval '7 days'
        and not exists (select 1 from list_subs where list_subs.list_id = lists.id)`,
   );
+  const counted = await sql<{ n: number }>("select count(*)::int as n from lists");
+  if (Number(counted[0]?.n ?? 0) >= LIST_CAP) return null;
   const id = randomBytes(16).toString("hex");
   const token = randomBytes(32).toString("hex");
   await sql("insert into lists (id, base, write_token_hash) values ($1, $2, $3)", [id, base, tokenHash(token)]);
@@ -41,7 +45,7 @@ function tokenHash(token: string): string {
 }
 
 export function tokenMatches(storedHash: string, token: string): boolean {
-  if (!/^[a-f0-9]{64}$/.test(storedHash) || !/^[a-f0-9]{64}$/i.test(token)) return false;
+  if (storedHash === "" || !/^[a-f0-9]{64}$/.test(storedHash) || !/^[a-f0-9]{64}$/i.test(token)) return false;
   const actual = Buffer.from(storedHash, "hex");
   const given = Buffer.from(tokenHash(token), "hex");
   return actual.length === given.length && timingSafeEqual(actual, given);
