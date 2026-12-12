@@ -62,7 +62,7 @@ async function Home({
             Too many requests from here. Wait a minute, then try again.
           </p>
         ) : null}
-        <OpmlBar current={parsed?.ok ? parsed.names : []} />
+        <OpmlBar />
         {parsed?.ok && allowed ? (
           <Suspense fallback={<FeedSkeleton />}>
             <FeedSection names={parsed.names} limit={limit} />
@@ -77,7 +77,7 @@ async function Home({
             <li>Copy the feed address.</li>
             <li>Open Subscription management, then Add.</li>
             <li>Paste the address. The feed title is the subreddit, which is the label beside each post.</li>
-            <li>For a whole category, keep the subreddits and copy the dynamic OPML address. In FreshRSS choose Add dynamic OPML, name the category Reddit, and paste the address.</li>
+            <li>For a whole category, copy the dynamic OPML address once. In FreshRSS choose Add dynamic OPML, name the category Reddit, and paste it. Subreddits you keep after that show up on the next refresh.</li>
           </ol>
         </section>
         <section className="grid gap-3">

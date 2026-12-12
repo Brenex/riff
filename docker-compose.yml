@@ -3,4 +3,11 @@ services:
     build: .
     ports:
       - "3847:3847"
+    environment:
+      RIFF_DATA: /data
+    volumes:
+      - riff-data:/data
     restart: unless-stopped
+
+volumes:
+  riff-data:

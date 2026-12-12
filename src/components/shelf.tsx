@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { saveList } from "@/lib/list-client";
 import { feedPath, parseSubreddits } from "@/lib/names";
 import { renderOpml } from "@/lib/opml";
 
@@ -60,10 +61,22 @@ export function Shelf({ current }: { current: string[] }) {
   const raw = useSyncExternalStore(subscribe, readStored, () => "");
   const origin = useSyncExternalStore(subscribeOrigin, readOrigin, () => "");
   const names = raw === "" ? null : parseStored(raw);
+  const [notice, setNotice] = useState("");
   const currentNames = current.flatMap((name) => {
     const parsed = parseSubreddits(name);
     return parsed.ok ? parsed.names : [];
   });
+
+  async function persist(next: string[]) {
+    writeStored(next);
+    if (!origin) return;
+    try {
+      await saveList(origin, next);
+      setNotice("");
+    } catch {
+      setNotice("Kept here, but the dynamic OPML file could not be updated.");
+    }
+  }
 
   function keep() {
     const next = parseStored(readStored());
@@ -72,11 +85,11 @@ export function Shelf({ current }: { current: string[] }) {
       if (next.length >= STORED_LIMIT) break;
       next.push(name);
     }
-    writeStored(next);
+    void persist(next);
   }
 
   function remove(name: string) {
-    writeStored(parseStored(readStored()).filter((kept) => kept.toLowerCase() !== name.toLowerCase()));
+    void persist(parseStored(readStored()).filter((kept) => kept.toLowerCase() !== name.toLowerCase()));
   }
 
   function download() {
@@ -138,6 +151,7 @@ export function Shelf({ current }: { current: string[] }) {
           A combined feed holds 8 subreddits. The OPML file still includes each one on its own.
         </p>
       ) : null}
+      {notice ? <p className="text-sm text-destructive">{notice}</p> : null}
       {names && names.length > 0 ? (
         <Button type="button" variant="secondary" className="h-10" onClick={download} disabled={!origin}>
           Download OPML

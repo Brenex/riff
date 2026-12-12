@@ -1,0 +1,23 @@
+import { connection, NextRequest } from "next/server";
+import { createList, cleanNames } from "@/lib/lists";
+import { publicBase } from "@/lib/opml";
+import { allowRequest, clientKey } from "@/lib/rate";
+import { allowsWrite } from "@/lib/write-guard";
+
+export async function POST(request: NextRequest) {
+  await connection();
+  if (!allowsWrite(request)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!allowRequest(clientKey(request.headers))) {
+    return Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60" } });
+  }
+
+  let body: { base?: unknown; names?: unknown } = {};
+  try {
+    body = (await request.json()) as { base?: unknown; names?: unknown };
+  } catch {
+    body = {};
+  }
+  const base = publicBase(typeof body.base === "string" ? body.base : null) ?? "";
+  const id = await createList(base, cleanNames(body.names));
+  return Response.json({ id }, { status: 201 });
+}

@@ -18,5 +18,6 @@ ENV PORT=3847
 ENV HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/migrations ./migrations
 EXPOSE 3847
 CMD ["node", "server.js"]

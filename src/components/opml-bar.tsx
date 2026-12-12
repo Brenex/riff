@@ -1,11 +1,12 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { FeedAddress } from "@/components/feed-address";
-import { parseSubreddits } from "@/lib/names";
+import { readListId, syncList } from "@/lib/list-client";
 
 const STORAGE_KEY = "riff.subs.v1";
 const CHANGE_EVENT = "riff-subs";
+const LIST_ID = /^[a-f0-9]{32}$/;
 
 function subscribe(onStoreChange: () => void) {
   window.addEventListener(CHANGE_EVENT, onStoreChange);
@@ -32,36 +33,29 @@ function keptNames(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    const names: string[] = [];
-    for (const item of parsed) {
-      if (typeof item !== "string") continue;
-      const result = parseSubreddits(item);
-      if (!result.ok || result.names.length !== 1) continue;
-      const name = result.names[0];
-      if (!name) continue;
-      if (names.some((kept) => kept.toLowerCase() === name.toLowerCase())) continue;
-      names.push(name);
-    }
-    return names;
+    return parsed.filter((name): name is string => typeof name === "string");
   } catch {
     return [];
   }
 }
 
-export function OpmlBar({ current }: { current: string[] }) {
+export function OpmlBar() {
   const raw = useSyncExternalStore(subscribe, readStored, () => "");
+  const listId = useSyncExternalStore(subscribe, readListId, () => "");
   const origin = useSyncExternalStore(subscribeOrigin, readOrigin, () => "");
-  const kept = raw === "" ? [] : keptNames(raw);
-  const listed = kept.length > 0 ? kept : current;
-  if (!origin || listed.length === 0) return null;
 
-  const path = `/opml?${new URLSearchParams({ r: listed.join("+"), b: origin }).toString()}`;
+  useEffect(() => {
+    if (!origin) return;
+    void syncList(origin, raw === "" ? [] : keptNames(raw)).catch(() => undefined);
+  }, [origin, raw]);
+
+  if (!origin || !LIST_ID.test(listId)) return null;
 
   return (
     <section className="grid gap-2">
-      <FeedAddress path={path} label="Dynamic OPML" inputId="opml-address" viewLabel="View the file" />
+      <FeedAddress path={`/opml/${listId}`} label="Dynamic OPML" inputId="opml-address" viewLabel="View the file" />
       <p className="text-sm leading-relaxed text-muted-foreground">
-        Paste this into FreshRSS under Add dynamic OPML. The category name can be Reddit. Each kept subreddit becomes its own feed. After you keep another one, copy the address again. FreshRSS has to be able to open it, so the app needs to be reachable without a sign-in.
+        Paste this into FreshRSS once, under Add dynamic OPML. The category name can be Reddit. Each subreddit you keep is added to this same file, and each one you remove is dropped. Press Refresh OPML in FreshRSS to pick that up immediately. FreshRSS has to be able to open the address.
       </p>
     </section>
   );
