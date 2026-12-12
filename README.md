@@ -31,6 +31,8 @@ docker compose up -d --build
 
 Then open `http://<that-machine>:3847`. Copy the feed or dynamic OPML address from that page and paste it into FreshRSS. The address will use the host you opened, including a LAN address such as `192.168.1.20`.
 
+To put it behind the existing Caddy server, copy `caddy/riff.caddy` to `/etc/caddy/riff.caddy` and reload Caddy. It uses the same `protected_proxy` snippet as the other `dannyleiva.com` sites: only private addresses get through, and everyone else is dropped. The upstream is `debian-dockers:3847`, which matches a `docker compose` stack on that host. Change the host if Riff runs somewhere else. Open the app at `https://riff.dannyleiva.com` before copying an address into FreshRSS, and make sure FreshRSS resolves that name to Caddy’s LAN address. A hairpin through the public IP is dropped by `protected_proxy`.
+
 Without Docker, Node.js 22 is enough:
 
 ```bash
