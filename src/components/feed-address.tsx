@@ -11,7 +11,17 @@ function readOrigin() {
   return window.location.origin;
 }
 
-export function FeedAddress({ path }: { path: string }) {
+export function FeedAddress({
+  path,
+  label = "Feed address",
+  inputId = "feed-address",
+  viewLabel = "View the feed",
+}: {
+  path: string;
+  label?: string;
+  inputId?: string;
+  viewLabel?: string;
+}) {
   const origin = useSyncExternalStore(subscribe, readOrigin, () => "");
   const url = origin ? `${origin}${path}` : path;
   const [note, setNote] = useState<{ path: string; text: string } | null>(null);
@@ -34,16 +44,16 @@ export function FeedAddress({ path }: { path: string }) {
   return (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-3">
-        <label htmlFor="feed-address" className="text-sm text-muted-foreground">
-          Feed address
+        <label htmlFor={inputId} className="text-sm text-muted-foreground">
+          {label}
         </label>
         <a href={path} className="text-sm text-source underline-offset-2 hover:underline">
-          View the feed
+          {viewLabel}
         </a>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
-          id="feed-address"
+          id={inputId}
           readOnly
           value={url}
           onFocus={(event) => event.currentTarget.select()}

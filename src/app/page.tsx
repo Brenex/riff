@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { FeedSection, FeedSkeleton } from "@/components/feed-section";
+import { OpmlBar } from "@/components/opml-bar";
 import { SearchForm } from "@/components/search-form";
 import { Shelf } from "@/components/shelf";
 import { clientKey, allowRequest } from "@/lib/rate";
@@ -61,6 +62,7 @@ async function Home({
             Too many requests from here. Wait a minute, then try again.
           </p>
         ) : null}
+        <OpmlBar current={parsed?.ok ? parsed.names : []} />
         {parsed?.ok && allowed ? (
           <Suspense fallback={<FeedSkeleton />}>
             <FeedSection names={parsed.names} limit={limit} />
@@ -75,7 +77,7 @@ async function Home({
             <li>Copy the feed address.</li>
             <li>Open Subscription management, then Add.</li>
             <li>Paste the address. The feed title is the subreddit, which is the label beside each post.</li>
-            <li>To add several at once, keep them here and download the OPML file, then use Import / export.</li>
+            <li>For a whole category, keep the subreddits and copy the dynamic OPML address. In FreshRSS choose Add dynamic OPML, name the category Reddit, and paste the address.</li>
           </ol>
         </section>
         <section className="grid gap-3">

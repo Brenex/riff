@@ -16,7 +16,9 @@ export function parseLimit(value: string | undefined): number {
   return Math.min(MAX_LIMIT, n);
 }
 
-export function parseSubreddits(input: string): ParsedNames {
+export const MAX_OPML = 40;
+
+export function parseSubreddits(input: string, max = MAX_SUBS): ParsedNames {
   let text = input.trim();
   if (!text) {
     return { ok: false, message: "Enter a subreddit name." };
@@ -42,10 +44,13 @@ export function parseSubreddits(input: string): ParsedNames {
   if (parts.length === 0) {
     return { ok: false, message: "Enter a subreddit name." };
   }
-  if (parts.length > MAX_SUBS) {
+  if (parts.length > max) {
     return {
       ok: false,
-      message: `A feed can include up to ${MAX_SUBS} subreddits.`,
+      message:
+        max === MAX_SUBS
+          ? `A feed can include up to ${MAX_SUBS} subreddits.`
+          : `A dynamic OPML file can include up to ${max} subreddits.`,
     };
   }
 

@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { publicBase, renderOpml } from "./opml";
+
+test("accepts an https site and local http only", () => {
+  assert.equal(publicBase("https://riff.apps.grok.bot"), "https://riff.apps.grok.bot");
+  assert.equal(publicBase("http://127.0.0.1:3847"), "http://127.0.0.1:3847");
+  assert.equal(publicBase("http://example.com"), null);
+  assert.equal(publicBase("javascript:alert(1)"), null);
+  assert.equal(publicBase("https://user:pass@riff.apps.grok.bot"), null);
+  assert.equal(publicBase("https://riff.apps.grok.bot/opml"), null);
+});
+
+test("lists each subreddit as an absolute feed", () => {
+  const xml = renderOpml(["MUD", "roguelikes"], "https://riff.apps.grok.bot");
+  assert.match(xml, /<opml version="2.0">/);
+  assert.match(
+    xml,
+    /xmlUrl="https:\/\/riff\.apps\.grok\.bot\/r\/MUD\.rss"/,
+  );
+  assert.match(
+    xml,
+    /xmlUrl="https:\/\/riff\.apps\.grok\.bot\/r\/roguelikes\.rss"/,
+  );
+  assert.match(xml, /htmlUrl="https:\/\/www\.reddit\.com\/r\/MUD\/"/);
+  assert.equal(xml.includes("javascript:"), false);
+});

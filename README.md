@@ -15,6 +15,8 @@ Vote counts in the archive stay incomplete for about a day and a half, so they a
 
 The old shape works too: `/r/MUD/.rss` and `/r/MUD/rss`. Add `?n=10` or `?n=40` to change how many posts are in the feed. The default is 25.
 
+To fill a FreshRSS category in one step, keep the subreddits and copy the dynamic OPML address. In FreshRSS choose Add dynamic OPML, name the category, and paste that address. The file lists each subreddit as its own feed. FreshRSS refetches it about every 12 hours. After you keep another subreddit, paste the new address. FreshRSS has to be able to open the address, so the app needs to be reachable without a sign-in.
+
 FreshRSS has to be able to open that address. A public URL works from any FreshRSS install. An address on your own machine only works when FreshRSS runs somewhere that can reach it.
 
 ## Run it locally

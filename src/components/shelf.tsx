@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { feedPath, parseSubreddits } from "@/lib/names";
-import { xmlEscape } from "@/lib/xml";
+import { renderOpml } from "@/lib/opml";
 
 const STORAGE_KEY = "riff.subs.v1";
 const CHANGE_EVENT = "riff-subs";
@@ -56,25 +56,6 @@ function readOrigin() {
   return window.location.origin;
 }
 
-function opml(names: string[], origin: string): string {
-  const outlines = names.map((name) => {
-    const title = `r/${name}`;
-    const xmlUrl = `${origin}${feedPath([name], 25)}`;
-    const htmlUrl = `https://www.reddit.com/r/${encodeURIComponent(name)}/`;
-    return `    <outline text="${xmlEscape(title)}" title="${xmlEscape(title)}" type="rss" xmlUrl="${xmlEscape(xmlUrl)}" htmlUrl="${xmlEscape(htmlUrl)}"/>`;
-  });
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<opml version="2.0">
-  <head>
-    <title>Riff</title>
-  </head>
-  <body>
-${outlines.join("\n")}
-  </body>
-</opml>
-`;
-}
-
 export function Shelf({ current }: { current: string[] }) {
   const raw = useSyncExternalStore(subscribe, readStored, () => "");
   const origin = useSyncExternalStore(subscribeOrigin, readOrigin, () => "");
@@ -100,7 +81,7 @@ export function Shelf({ current }: { current: string[] }) {
 
   function download() {
     if (!origin || !names) return;
-    const file = new Blob([opml(names, origin)], { type: "text/x-opml" });
+    const file = new Blob([renderOpml(names, origin)], { type: "text/xml" });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
