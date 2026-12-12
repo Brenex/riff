@@ -23,5 +23,5 @@ export async function POST(request: NextRequest) {
   if (!created) {
     return Response.json({ error: "Too many reading lists" }, { status: 429, headers: { "Retry-After": "3600" } });
   }
-  return Response.json({ id: created.id, token: created.token }, { status: 201 });
+  return Response.json({ id: created.id, token: created.token, readToken: created.readToken }, { status: 201 });
 }

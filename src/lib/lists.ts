@@ -25,7 +25,10 @@ export function cleanNames(input: unknown): string[] {
 
 const LIST_CAP = 2000;
 
-export async function createList(base: string, names: string[]): Promise<{ id: string; token: string } | null> {
+export async function createList(
+  base: string,
+  names: string[],
+): Promise<{ id: string; token: string; readToken: string } | null> {
   await sql(
     `delete from lists
      where created_at < now() - interval '7 days'
@@ -35,9 +38,15 @@ export async function createList(base: string, names: string[]): Promise<{ id: s
   if (Number(counted[0]?.n ?? 0) >= LIST_CAP) return null;
   const id = randomBytes(16).toString("hex");
   const token = randomBytes(32).toString("hex");
-  await sql("insert into lists (id, base, write_token_hash) values ($1, $2, $3)", [id, base, tokenHash(token)]);
+  const readToken = randomBytes(32).toString("hex");
+  await sql("insert into lists (id, base, write_token_hash, read_token_hash) values ($1, $2, $3, $4)", [
+    id,
+    base,
+    tokenHash(token),
+    tokenHash(readToken),
+  ]);
   await replaceSubs(id, names);
-  return { id, token };
+  return { id, token, readToken };
 }
 
 function tokenHash(token: string): string {
@@ -49,6 +58,24 @@ export function tokenMatches(storedHash: string, token: string): boolean {
   const actual = Buffer.from(storedHash, "hex");
   const given = Buffer.from(tokenHash(token), "hex");
   return actual.length === given.length && timingSafeEqual(actual, given);
+}
+
+export async function readListForFeed(
+  id: string,
+  readToken: string,
+): Promise<{ base: string; names: string[] } | null> {
+  const gate = await sql<{ read_token_hash: string }>("select read_token_hash from lists where id = $1", [id]);
+  const hash = gate[0]?.read_token_hash;
+  if (!hash || !tokenMatches(hash, readToken)) return null;
+  return readList(id);
+}
+
+export async function issueReadToken(id: string, writeToken: string): Promise<string | null> {
+  const allowed = await authorizeList(id, writeToken);
+  if (allowed !== "ok") return null;
+  const readToken = randomBytes(32).toString("hex");
+  await sql("update lists set read_token_hash = $2 where id = $1", [id, tokenHash(readToken)]);
+  return readToken;
 }
 
 export async function readList(id: string): Promise<{ base: string; names: string[] } | null> {

@@ -2,6 +2,7 @@
 
 const LIST_KEY = "riff.list.v1";
 const TOKEN_KEY = "riff.list.secret.v1";
+const READ_KEY = "riff.list.read.v1";
 const CHANGE_EVENT = "riff-subs";
 
 let pending: Promise<string> | null = null;
@@ -16,15 +17,27 @@ function readToken(): string {
   return /^[a-f0-9]{64}$/i.test(token) ? token : "";
 }
 
-function remember(id: string, token: string) {
+export function readReadToken(): string {
+  const token = localStorage.getItem(READ_KEY) ?? "";
+  return /^[a-f0-9]{64}$/i.test(token) ? token : "";
+}
+
+function remember(id: string, token: string, readToken: string) {
   localStorage.setItem(LIST_KEY, id);
   localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(READ_KEY, readToken);
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+function rememberRead(readToken: string) {
+  localStorage.setItem(READ_KEY, readToken);
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 function forget() {
   localStorage.removeItem(LIST_KEY);
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(READ_KEY);
 }
 
 async function createList(origin: string, names: string[]): Promise<string> {
@@ -34,15 +47,31 @@ async function createList(origin: string, names: string[]): Promise<string> {
     body: JSON.stringify({ base: origin, names }),
   });
   if (!response.ok) throw new Error("The reading list could not be saved.");
-  const body = (await response.json()) as { id?: unknown; token?: unknown };
+  const body = (await response.json()) as { id?: unknown; token?: unknown; readToken?: unknown };
   if (typeof body.id !== "string" || !/^[a-f0-9]{32}$/.test(body.id)) {
     throw new Error("The reading list could not be saved.");
   }
   if (typeof body.token !== "string" || !/^[a-f0-9]{64}$/i.test(body.token)) {
     throw new Error("The reading list could not be saved.");
   }
-  remember(body.id, body.token);
+  if (typeof body.readToken !== "string" || !/^[a-f0-9]{64}$/i.test(body.readToken)) {
+    throw new Error("The reading list could not be saved.");
+  }
+  remember(body.id, body.token, body.readToken);
   return body.id;
+}
+
+async function ensureReadToken(id: string, token: string): Promise<void> {
+  if (readReadToken()) return;
+  const response = await fetch(`/api/list/${id}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) return;
+  const body = (await response.json()) as { readToken?: unknown };
+  if (typeof body.readToken === "string" && /^[a-f0-9]{64}$/i.test(body.readToken)) {
+    rememberRead(body.readToken);
+  }
 }
 
 export async function saveList(origin: string, names: string[], retry = true): Promise<string> {
@@ -84,6 +113,7 @@ export async function syncList(origin: string, names: string[]): Promise<string>
     return saveList(origin, names);
   }
   if (!response.ok) throw new Error("The reading list could not be loaded.");
+  await ensureReadToken(existing, token);
   const body = (await response.json()) as { names?: unknown };
   const remote = Array.isArray(body.names) ? body.names.filter((name): name is string => typeof name === "string") : [];
   const merged = [...remote];

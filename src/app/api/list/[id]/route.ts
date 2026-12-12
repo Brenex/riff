@@ -1,5 +1,5 @@
 import { connection, NextRequest } from "next/server";
-import { authorizeList, cleanNames, LIST_ID, readList, replaceList } from "@/lib/lists";
+import { authorizeList, cleanNames, issueReadToken, LIST_ID, readList, replaceList } from "@/lib/lists";
 import { publicBase } from "@/lib/opml";
 import { allowRequest, clientKey } from "@/lib/rate";
 import { allowsWrite } from "@/lib/write-guard";
@@ -49,4 +49,17 @@ export async function PUT(request: NextRequest, ctx: { params: Promise<{ id: str
   if (saved === "forbidden") return Response.json({ error: "Forbidden" }, { status: 403 });
   if (saved === "missing") return badId();
   return Response.json({ ok: true });
+}
+
+export async function POST(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  await connection();
+  if (!allowsWrite(request)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  const { id } = await ctx.params;
+  if (!LIST_ID.test(id)) return badId();
+  if (!allowRequest(clientKey(request.headers))) {
+    return Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60" } });
+  }
+  const readToken = await issueReadToken(id, bearer(request));
+  if (!readToken) return Response.json({ error: "Forbidden" }, { status: 403 });
+  return Response.json({ readToken });
 }

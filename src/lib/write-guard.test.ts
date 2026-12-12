@@ -12,5 +12,9 @@ test("writes allow same-origin and none, and refuse other sites", () => {
   assert.equal(allowsWrite(request({ "sec-fetch-site": "cross-site" })), false);
   assert.equal(allowsWrite(request({})), false);
   assert.equal(allowsWrite(request({ origin: "null" })), false);
-  assert.equal(allowsWrite(request({ origin: "https://riff.example" })), true);
+  assert.equal(allowsWrite(request({ origin: "https://riff.example" })), false);
+  assert.equal(
+    allowsWrite(request({ "sec-fetch-site": "same-origin", origin: "https://evil.example" })),
+    true,
+  );
 });
