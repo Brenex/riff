@@ -1,52 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { saveList } from "@/lib/list-client";
+import { loadSaved, saveNames, savedSnapshot, subscribeSaved, type SavedList } from "@/lib/list-client";
 import { feedPath, parseSubreddits } from "@/lib/names";
 import { renderOpml } from "@/lib/opml";
 
-const STORAGE_KEY = "riff.subs.v1";
-const CHANGE_EVENT = "riff-subs";
 const STORED_LIMIT = 40;
 
-function subscribe(onStoreChange: () => void) {
-  window.addEventListener(CHANGE_EVENT, onStoreChange);
-  window.addEventListener("storage", onStoreChange);
-  return () => {
-    window.removeEventListener(CHANGE_EVENT, onStoreChange);
-    window.removeEventListener("storage", onStoreChange);
-  };
-}
-
-function readStored(): string {
-  return localStorage.getItem(STORAGE_KEY) ?? "[]";
-}
-
-function parseStored(raw: string): string[] {
+function parseSnapshot(raw: string): SavedList | null {
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    const names: string[] = [];
-    for (const item of parsed) {
-      if (typeof item !== "string") continue;
-      const result = parseSubreddits(item);
-      if (!result.ok || result.names.length !== 1) continue;
-      const name = result.names[0];
-      if (!name) continue;
-      if (names.some((kept) => kept.toLowerCase() === name.toLowerCase())) continue;
-      names.push(name);
-    }
-    return names.slice(0, STORED_LIMIT);
+    return JSON.parse(raw) as SavedList;
   } catch {
-    return [];
+    return null;
   }
-}
-
-function writeStored(names: string[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(names));
-  window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 function subscribeOrigin() {
@@ -58,28 +27,32 @@ function readOrigin() {
 }
 
 export function Shelf({ current }: { current: string[] }) {
-  const raw = useSyncExternalStore(subscribe, readStored, () => "");
+  const raw = useSyncExternalStore(subscribeSaved, savedSnapshot, () => "");
   const origin = useSyncExternalStore(subscribeOrigin, readOrigin, () => "");
-  const names = raw === "" ? null : parseStored(raw);
+  const saved = parseSnapshot(raw);
+  const names = saved?.names ?? null;
   const [notice, setNotice] = useState("");
   const currentNames = current.flatMap((name) => {
     const parsed = parseSubreddits(name);
     return parsed.ok ? parsed.names : [];
   });
 
+  useEffect(() => {
+    void loadSaved().catch(() => setNotice("Saved subreddits could not be loaded."));
+  }, []);
+
   async function persist(next: string[]) {
-    writeStored(next);
     if (!origin) return;
     try {
-      await saveList(origin, next);
+      await saveNames(origin, next);
       setNotice("");
     } catch {
-      setNotice("Kept here, but the dynamic OPML file could not be updated.");
+      setNotice("Saved subreddits could not be updated.");
     }
   }
 
   function keep() {
-    const next = parseStored(readStored());
+    const next = [...(saved?.names ?? [])];
     for (const name of currentNames) {
       if (next.some((kept) => kept.toLowerCase() === name.toLowerCase())) continue;
       if (next.length >= STORED_LIMIT) break;
@@ -89,7 +62,7 @@ export function Shelf({ current }: { current: string[] }) {
   }
 
   function remove(name: string) {
-    void persist(parseStored(readStored()).filter((kept) => kept.toLowerCase() !== name.toLowerCase()));
+    void persist((saved?.names ?? []).filter((kept) => kept.toLowerCase() !== name.toLowerCase()));
   }
 
   function download() {
@@ -113,19 +86,17 @@ export function Shelf({ current }: { current: string[] }) {
       {currentNames.length > 0 ? (
         <Button type="button" variant="outline" className="h-10 bg-card" onClick={keep} disabled={alreadyKept}>
           {alreadyKept
-            ? "Kept in this browser"
+            ? "Kept"
             : currentNames.length > 1
               ? "Keep these"
               : `Keep r/${currentNames[0]}`}
         </Button>
       ) : null}
       {names === null ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Kept subreddits stay in this browser.
-        </p>
+        <p className="text-sm leading-relaxed text-muted-foreground">Loading saved subreddits.</p>
       ) : names.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Nothing kept yet. Kept subreddits stay in this browser, and you can download them as one OPML file for FreshRSS.
+          Nothing kept yet. Saved subreddits are stored for every browser that opens Riff.
         </p>
       ) : (
         <ul className="grid gap-2">

@@ -1,27 +1,49 @@
 import { connection, NextRequest } from "next/server";
-import { createList, cleanNames } from "@/lib/lists";
+import { requireIdentity } from "../../../../cursor/identity";
+import { cleanNames, loadOwnerList, saveOwnerList } from "@/lib/lists";
 import { publicBase } from "@/lib/opml";
 import { allowRequest, clientKey } from "@/lib/rate";
 import { allowsWrite } from "@/lib/write-guard";
 
-export async function POST(request: NextRequest) {
+function ownerKey(identity: { stage: string; sub: string }): string {
+  return `${identity.stage}:${identity.sub}`;
+}
+
+const privateJson = { "cache-control": "private, no-store" };
+
+export async function GET(request: NextRequest) {
+  await connection();
+  const identity = await requireIdentity(request);
+  if (identity instanceof Response) return identity;
+  if (!allowRequest(clientKey(request.headers))) {
+    return Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60", ...privateJson } });
+  }
+  const list = await loadOwnerList(ownerKey(identity));
+  return Response.json(
+    { id: list.id, readToken: list.readToken, names: list.names },
+    { headers: privateJson },
+  );
+}
+
+export async function PUT(request: NextRequest) {
   await connection();
   if (!allowsWrite(request)) return Response.json({ error: "Forbidden" }, { status: 403 });
-  const key = clientKey(request.headers);
-  if (!allowRequest(key) || !allowRequest(`list-create:${key}`, 8, 60 * 60 * 1000)) {
-    return Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60" } });
+  const identity = await requireIdentity(request);
+  if (identity instanceof Response) return identity;
+  if (!allowRequest(clientKey(request.headers))) {
+    return Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60", ...privateJson } });
   }
 
-  let body: { base?: unknown; names?: unknown } = {};
+  let body: { base?: unknown; names?: unknown };
   try {
     body = (await request.json()) as { base?: unknown; names?: unknown };
   } catch {
-    body = {};
+    return Response.json({ error: "Bad request" }, { status: 400 });
   }
   const base = publicBase(typeof body.base === "string" ? body.base : null) ?? "";
-  const created = await createList(base, cleanNames(body.names));
-  if (!created) {
-    return Response.json({ error: "Too many reading lists" }, { status: 429, headers: { "Retry-After": "3600" } });
-  }
-  return Response.json({ id: created.id, token: created.token, readToken: created.readToken }, { status: 201 });
+  const list = await saveOwnerList(ownerKey(identity), base, cleanNames(body.names));
+  return Response.json(
+    { id: list.id, readToken: list.readToken, names: list.names },
+    { headers: privateJson },
+  );
 }

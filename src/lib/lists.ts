@@ -25,9 +25,57 @@ export function cleanNames(input: unknown): string[] {
 
 const LIST_CAP = 2000;
 
+export async function loadOwnerList(owner: string): Promise<{ id: string; readToken: string; names: string[] }> {
+  const existing = await findOwner(owner);
+  if (existing) return existing;
+  try {
+    const created = await createList("", [], owner);
+    if (created) return { id: created.id, readToken: created.readToken, names: [] };
+  } catch {
+    const raced = await findOwner(owner);
+    if (raced) return raced;
+  }
+  const again = await findOwner(owner);
+  if (again) return again;
+  throw new Error("The reading list is full.");
+}
+
+export async function saveOwnerList(
+  owner: string,
+  base: string,
+  names: string[],
+): Promise<{ id: string; readToken: string; names: string[] }> {
+  const current = await loadOwnerList(owner);
+  if (base) await sql("update lists set base = $2 where id = $1 and owner_sub = $3", [current.id, base, owner]);
+  await replaceSubs(current.id, names);
+  const saved = await readList(current.id);
+  return { id: current.id, readToken: current.readToken, names: saved?.names ?? [] };
+}
+
+async function findOwner(owner: string): Promise<{ id: string; readToken: string; names: string[] } | null> {
+  const rows = await sql<{ id: string; read_token: string }>(
+    "select id, read_token from lists where owner_sub = $1",
+    [owner],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  let readToken = row.read_token;
+  if (!readToken) {
+    readToken = randomBytes(32).toString("hex");
+    await sql("update lists set read_token = $2, read_token_hash = $3 where id = $1", [
+      row.id,
+      readToken,
+      tokenHash(readToken),
+    ]);
+  }
+  const list = await readList(row.id);
+  return { id: row.id, readToken, names: list?.names ?? [] };
+}
+
 export async function createList(
   base: string,
   names: string[],
+  owner = "",
 ): Promise<{ id: string; token: string; readToken: string } | null> {
   await sql(
     `delete from lists
@@ -39,12 +87,10 @@ export async function createList(
   const id = randomBytes(16).toString("hex");
   const token = randomBytes(32).toString("hex");
   const readToken = randomBytes(32).toString("hex");
-  await sql("insert into lists (id, base, write_token_hash, read_token_hash) values ($1, $2, $3, $4)", [
-    id,
-    base,
-    tokenHash(token),
-    tokenHash(readToken),
-  ]);
+  await sql(
+    "insert into lists (id, base, write_token_hash, read_token_hash, owner_sub, read_token) values ($1, $2, $3, $4, $5, $6)",
+    [id, base, tokenHash(token), tokenHash(readToken), owner, readToken],
+  );
   await replaceSubs(id, names);
   return { id, token, readToken };
 }

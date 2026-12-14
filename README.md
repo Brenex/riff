@@ -15,7 +15,7 @@ Vote counts in the archive stay incomplete for about a day and a half, so they a
 
 The old shape works too: `/r/MUD/.rss` and `/r/MUD/rss`. Add `?n=10` or `?n=40` to change how many posts are in the feed. The default is 25.
 
-Copy the dynamic OPML address once. In FreshRSS choose Add dynamic OPML, name the category, and paste that address. The address stays the same. Each subreddit you keep is added to the file, and each one you remove is dropped. FreshRSS refetches it about every 12 hours, or immediately if you press Refresh OPML. FreshRSS has to be able to open the address.
+Saved subreddits are stored in the app’s database, so every browser that opens Riff sees the same list. Copy the dynamic OPML address once. In FreshRSS choose Add dynamic OPML, name the category, and paste that address. The address stays the same. Each subreddit you keep is added to the file, and each one you remove is dropped. FreshRSS refetches it about every 12 hours, or immediately if you press Refresh OPML. FreshRSS has to be able to open the address.
 
 FreshRSS has to be able to open that address. A public URL works from any FreshRSS install. An address on your own machine only works when FreshRSS runs somewhere that can reach it.
 
