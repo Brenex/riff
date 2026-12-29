@@ -2,7 +2,7 @@
 
 Riff turns a subreddit’s newest posts into an RSS feed FreshRSS can subscribe to.
 
-Reddit stopped serving subreddit RSS on 17 November 2026. `https://www.reddit.com/r/MUD/.rss` now answers Not Found, and the public `.json` listings are blocked. Riff reads [Arctic Shift](https://arctic-shift.photon-reddit.com/), a public archive of Reddit posts, and republishes each subreddit as a normal RSS 2.0 feed. A new post usually reaches that archive within a few seconds. Riff refreshes a feed about once a minute.
+Reddit stopped serving subreddit RSS on 17 November 2026. `https://www.reddit.com/r/MUD/.rss` now answers Not Found, and the public `.json` listings are blocked. Riff reads [Arctic Shift](https://arctic-shift.photon-reddit.com/), a public archive of Reddit posts, and republishes each subreddit as a normal RSS 2.0 feed. A new post usually reaches that archive within a few seconds. Riff refreshes a feed about once a minute. When Arctic Shift is unavailable, Riff backs off exponentially (from 30 seconds up to 15 minutes) and serves recently cached posts from memory until a probe succeeds.
 
 Vote counts in the archive stay incomplete for about a day and a half, so they are left out. Private and quarantined subreddits are not in the archive. Riff is not affiliated with Reddit.
 
@@ -41,4 +41,4 @@ npm run build
 npm start
 ```
 
-`npm start` listens on port 3847 on all interfaces. `PORT=8080 npm start` changes the port. `npm run dev` is only for working on the app, and it listens on `127.0.0.1:3847`. `npm test` checks name parsing, HTML cleanup, and the RSS document.
+`npm start` listens on port 3847 on all interfaces. `PORT=8080 npm start` changes the port. `npm run dev` is only for working on the app, and it listens on `127.0.0.1:3847`. `npm test` checks name parsing, HTML cleanup, the RSS document, and archive error/backoff handling.

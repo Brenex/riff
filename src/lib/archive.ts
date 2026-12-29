@@ -1,4 +1,11 @@
 import { cacheLife } from "next/cache";
+import {
+  cleanText,
+  createCircuitBreaker,
+  formatError,
+  parseRetryAfter,
+  readErrorDetail,
+} from "./archive-backoff";
 import { plainText, postBody } from "./html";
 import { MAX_LIMIT, MAX_SUBS } from "./names";
 import type { Listing, ListingResult, Post, SubredditInfo } from "./types";
@@ -21,6 +28,9 @@ type Arctic =
   | { ok: true; body: unknown }
   | { ok: false; reason: "busy" | "unavailable" };
 
+const circuit = createCircuitBreaker();
+const MAX_INLINE_RETRY_MS = 3_000;
+
 let budgetWindow = 0;
 let budgetUsed = 0;
 
@@ -39,64 +49,140 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function retryDelay(retryAfterMs: number | null): number {
+  if (retryAfterMs !== null && retryAfterMs > 0 && retryAfterMs <= MAX_INLINE_RETRY_MS) {
+    return retryAfterMs;
+  }
+  return 450 + Math.floor(Math.random() * 250);
+}
+
+function isOutageStatus(status: number, detail: string): boolean {
+  if (status === 429 || status >= 500) return true;
+  if (status === 422 && /timeout|slow down/i.test(detail)) return true;
+  return false;
+}
+
+function logFailure(
+  pathname: string,
+  subreddit: string | undefined,
+  detail: string,
+  backoff?: { failures: number; backoffMs: number },
+) {
+  const target = subreddit ? `${pathname} sub=${subreddit}` : pathname;
+  const suffix =
+    backoff && backoff.backoffMs > 0
+      ? ` [failures=${backoff.failures}, backoff=${Math.round(backoff.backoffMs / 1_000)}s]`
+      : backoff && backoff.failures > 1
+        ? ` [failures=${backoff.failures}]`
+        : "";
+  console.error(`archive ${target} ${detail}${suffix}`);
+}
+
 async function arctic(
   pathname: string,
   params: Record<string, string>,
 ): Promise<Arctic> {
-  if (!takeSlot()) return { ok: false, reason: "busy" };
-
-  const url = new URL(pathname, ORIGIN);
-  if (url.host !== HOST) return { ok: false, reason: "unavailable" };
-  for (const [key, value] of Object.entries(params)) {
-    url.searchParams.set(key, value);
+  const slot = circuit.acquire();
+  if (!slot.allowed) {
+    return { ok: false, reason: "unavailable" };
   }
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await fetch(url, {
-        headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-        cache: "no-store",
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!response.ok) {
-        let detail = "";
-        try {
-          const body = (await response.json()) as { error?: unknown };
-          if (typeof body.error === "string") detail = body.error.slice(0, 160);
-        } catch {
-          detail = "";
+  let settled = false;
+  try {
+    if (!takeSlot()) return { ok: false, reason: "busy" };
+
+    const url = new URL(pathname, ORIGIN);
+    if (url.host !== HOST) return { ok: false, reason: "unavailable" };
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
+
+    const maxAttempts = slot.probe ? 1 : 2;
+    const subreddit = params.subreddit;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const response = await fetch(url, {
+          headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+          cache: "no-store",
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!response.ok) {
+          const detail = await readErrorDetail(response);
+          const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+          const retryable =
+            response.status === 422 ||
+            response.status === 429 ||
+            response.status === 502 ||
+            response.status === 503 ||
+            response.status === 504;
+          const canRetryInline =
+            attempt + 1 < maxAttempts &&
+            retryable &&
+            (retryAfterMs === null || retryAfterMs <= MAX_INLINE_RETRY_MS);
+          if (canRetryInline) {
+            await delay(retryDelay(retryAfterMs));
+            continue;
+          }
+          let backoff: { failures: number; backoffMs: number } | undefined;
+          if (isOutageStatus(response.status, detail)) {
+            backoff = circuit.recordFailure({
+              immediate: response.status === 429,
+              retryAfterMs,
+            });
+            settled = true;
+          } else {
+            // Upstream answered with a non-outage 4xx; the host itself is reachable.
+            const recovery = circuit.recordSuccess();
+            settled = true;
+            if (recovery.recovered) {
+              console.info(`archive recovered after ${recovery.previousFailures} failures`);
+            }
+          }
+          logFailure(
+            pathname,
+            subreddit,
+            detail ? `${response.status} ${detail}` : String(response.status),
+            backoff,
+          );
+          return { ok: false, reason: response.status === 429 ? "busy" : "unavailable" };
         }
-        const retry =
-          attempt === 0 &&
-          (response.status === 422 || response.status === 429 || response.status === 503);
-        if (retry) {
-          await delay(450);
+
+        const body = (await response.json()) as { data?: unknown; error?: unknown };
+        if (body && body.data == null && body.error != null) {
+          const message = typeof body.error === "string" ? cleanText(body.error, 160) : "error";
+          const timeoutLike = /timeout|slow down/i.test(message);
+          if (attempt + 1 < maxAttempts && timeoutLike) {
+            await delay(retryDelay(null));
+            continue;
+          }
+          const backoff = timeoutLike ? circuit.recordFailure() : undefined;
+          if (backoff) settled = true;
+          logFailure(pathname, subreddit, message, backoff);
+          return { ok: false, reason: "unavailable" };
+        }
+
+        const recovery = circuit.recordSuccess();
+        settled = true;
+        if (recovery.recovered) {
+          console.info(`archive recovered after ${recovery.previousFailures} failures`);
+        }
+        return { ok: true, body };
+      } catch (error) {
+        if (attempt + 1 < maxAttempts) {
+          await delay(retryDelay(null));
           continue;
         }
-        console.error("archive", response.status, detail);
-        return { ok: false, reason: response.status === 429 ? "busy" : "unavailable" };
-      }
-      const body = (await response.json()) as { data?: unknown; error?: unknown };
-      if (body && body.data == null && body.error != null) {
-        const message = typeof body.error === "string" ? body.error : "";
-        if (attempt === 0 && /timeout|slow down/i.test(message)) {
-          await delay(450);
-          continue;
-        }
-        console.error("archive", message.slice(0, 160));
+        const backoff = circuit.recordFailure();
+        settled = true;
+        logFailure(pathname, subreddit, formatError(error), backoff);
         return { ok: false, reason: "unavailable" };
       }
-      return { ok: true, body };
-    } catch (error) {
-      if (attempt === 0) {
-        await delay(450);
-        continue;
-      }
-      console.error("archive", error instanceof Error ? error.name : "error");
-      return { ok: false, reason: "unavailable" };
     }
+    return { ok: false, reason: "unavailable" };
+  } finally {
+    if (!settled) circuit.releaseProbe();
   }
-  return { ok: false, reason: "unavailable" };
 }
 
 function decodeText(value: string): string {
@@ -222,19 +308,31 @@ async function loadOne(
   requested: string,
   limit: number,
 ): Promise<SubredditInfo & { posts: Post[]; reason: "busy" | "unavailable" | null }> {
-  const [postsResult, metaResult] = await Promise.all([
-    arctic("/api/posts/search", {
-      subreddit: requested,
-      sort: "desc",
-      limit: String(limit),
-      fields: "id,title,author,created_utc,url,selftext,over_18,subreddit,link_flair_text,spoiler",
-    }),
-    arctic("/api/subreddits/search", {
-      subreddit: requested,
-      limit: "5",
-      fields: "display_name,public_description,subscribers,over18",
-    }),
-  ]);
+  const postsParams = {
+    subreddit: requested,
+    sort: "desc",
+    limit: String(limit),
+    fields: "id,title,author,created_utc,url,selftext,over_18,subreddit,link_flair_text,spoiler",
+  };
+  const metaParams = {
+    subreddit: requested,
+    limit: "5",
+    fields: "display_name,public_description,subscribers,over18",
+  };
+
+  let postsResult: Arctic;
+  let metaResult: Arctic;
+  if (circuit.needsProbe()) {
+    postsResult = await arctic("/api/posts/search", postsParams);
+    metaResult = postsResult.ok
+      ? await arctic("/api/subreddits/search", metaParams)
+      : { ok: false, reason: postsResult.reason };
+  } else {
+    [postsResult, metaResult] = await Promise.all([
+      arctic("/api/posts/search", postsParams),
+      arctic("/api/subreddits/search", metaParams),
+    ]);
+  }
 
   if (!postsResult.ok && postsResult.reason === "busy") {
     return {
@@ -267,7 +365,7 @@ async function loadOne(
     };
   }
 
-  if (posts.length === 0 && !meta) {
+  if (posts.length === 0 && !meta && metaResult.ok) {
     return {
       requested,
       name: requested,
@@ -359,7 +457,7 @@ async function getListingCached(key: string, limit: number): Promise<ListingResu
     }
     return result;
   } catch (error) {
-    console.error("riff listing", error instanceof Error ? error.name : "unknown");
+    console.error("riff listing", formatError(error));
     cacheLife({ stale: 0, revalidate: 30, expire: 90 });
     return failure("unavailable");
   }
